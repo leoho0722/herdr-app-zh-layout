@@ -404,7 +404,8 @@
                           "content": {
                             "mod": "changes-zh",
                             "props": {
-                              "bare": true
+                              "bare": true,
+                              "resize_panel": "panel"
                             }
                           }
                         }
