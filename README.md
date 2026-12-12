@@ -1,121 +1,80 @@
-# Herdr 繁體中文版面（herdr-zh）
+# Herdr 正體中文版面（herdr-zh）
 
-[Herdr](https://herdr.dev) 預設版面「Herdr」（`main`）的繁體中文（台灣用語）版。側欄、分頁列、窗格標題、狀態列、選單、對話框與通知都改用中文顯示，版面結構和操作方式與原版相同，只有收合側欄的方式不同（見「與原版的差異」）。
+Herdr App 0.1.21 預設版面「Herdr」（`main`）的正體中文（台灣用語）版。側欄、分頁列、窗格標題、檔案與變更面板、選單、工作樹與新增機器對話框，以及代理通知都以中文顯示。
 
-![Herdr 繁體中文版面](preview.png)
+![Herdr 正體中文版面](preview.png)
 
 ## 需求
 
-- Herdr **0.1.17**：本版面從這個版本的內建版面複製而來，版本相差太多時，內建圖示或程式介面可能對不上。
-- 已安裝 `herdr-app` 指令。macOS 版 Herdr 啟動時會自動建立 `~/.local/bin/herdr-app`。
+- [Herdr App 0.1.21](https://github.com/herdrdev/herdr-app/releases/tag/v0.1.21)。版面及模組取自這個版本。
+- `herdr-app` 指令。macOS 版 Herdr 啟動時會建立 `~/.local/bin/herdr-app`。
 
 ## 安裝
 
-### 方法一：交給 coding agent
+### 交給 coding agent
 
-在 Herdr 裡的 coding agent（例如 Claude Code、Codex）輸入：
+在 Herdr 的 coding agent 輸入：
 
 > 請依照 ~/.config/herdr-app/AGENTS.md 的說明，安裝這個 Herdr 版面：https://github.com/leoho0722/herdr-app-zh-layout
 
-Agent 會先讀過檔案、確認名稱沒有衝突，再複製並切換版面。
-
-### 方法二：手動安裝（macOS／Linux）
+### 手動安裝（macOS／Linux）
 
 ```sh
 git clone https://github.com/leoho0722/herdr-app-zh-layout.git
 cd herdr-app-zh-layout
 
-# 1. 確認沒有同名的版面或 mod（有輸出就代表名稱已被使用，請先處理）
-ls ~/.config/herdr-app/layouts/herdr-zh.json 2>/dev/null
-ls -d ~/.config/herdr-app/mods/*-zh 2>/dev/null
+app_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+mkdir -p "$app_home/layouts" "$app_home/mods"
 
-# 2. 複製版面與 14 個 mod
-cp layouts/herdr-zh.json ~/.config/herdr-app/layouts/
-cp -R mods/*-zh ~/.config/herdr-app/mods/
+# 首次安裝時，先檢查是否有同名檔案或模組；若有輸出，請先處理衝突。
+ls "$app_home/layouts/herdr-zh.json" 2>/dev/null
+for mod in mods/*-zh; do ls -d "$app_home/$mod" 2>/dev/null; done
 
-# 3. 切換到中文版面
+cp -R mods/*-zh "$app_home/mods/"
+cp layouts/herdr-zh.json "$app_home/layouts/"
 herdr-app do layout.switch '{"name":"herdr-zh"}'
 ```
 
-Herdr 會即時套用，不用重新啟動。
+使用 Windows 或自訂設定目錄時，請將 `mods/` 下的 12 個資料夾和 `layouts/herdr-zh.json` 複製到 Herdr 設定目錄內的對應位置，再切換版面。
 
-如果你的 Herdr 設定資料夾不在 `~/.config/herdr-app`（例如有設定 `HERDR_APP_HOME`，或在 Windows 上），請把 `layouts/herdr-zh.json` 和 `mods/` 底下的 14 個資料夾複製到該資料夾內的同樣位置。
-
-### 確認安裝成功
+### 確認安裝
 
 ```sh
-# 每個 mod 都應顯示 check passed
-for m in ~/.config/herdr-app/mods/*-zh; do herdr-app check "$m"; done
-
-# layout 應為 herdr-zh，errors 應為 []
+app_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+for mod in mods/*-zh; do herdr-app check "$app_home/$mod"; done
 herdr-app status
 ```
 
-`herdr-app check` 一次只跑一個比較快，同時跑多個會排隊。
-
-## 切換與移除
-
-- **切換版面：** 按 `ctrl-shift-l` 可以在 `herdr-zh`、`main` 等版面之間循環切換。也可以用指令切回英文原版：
-  ```sh
-  herdr-app do layout.switch '{"name":"main"}'
-  ```
-- **移除：** 先切回其他版面，再刪掉檔案：
-  ```sh
-  herdr-app do layout.switch '{"name":"main"}'
-  rm ~/.config/herdr-app/layouts/herdr-zh.json
-  rm -rf ~/.config/herdr-app/mods/{agents,changes,files,machine-add,menu,new-menu,pane,picker,spaces,tabs,toast,workspace-chrome,workspace-status,worktree}-zh
-  ```
-  如果有 `~/.config/herdr-app/layouts/.state/herdr-zh.json`（這個版面的側欄寬度等點擊紀錄），也可以一併刪除。
+每個模組應顯示 `check passed`，狀態中的 `layout` 應為 `herdr-zh`，`errors` 應為 `[]`。
 
 ## 更新
 
+先將 Herdr App 更新到 0.1.21，然後在專案目錄執行：
+
 ```sh
-cd herdr-app-zh-layout
 git pull
-cp layouts/herdr-zh.json ~/.config/herdr-app/layouts/
-cp -R mods/*-zh ~/.config/herdr-app/mods/
+app_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+cp -R mods/*-zh "$app_home/mods/"
+cp layouts/herdr-zh.json "$app_home/layouts/"
+herdr-app do layout.switch '{"name":"herdr-zh"}'
 ```
 
-複製後會覆蓋舊檔，Herdr 會即時重新載入。
+複製會覆蓋同名檔案。0.1.17 版中的 `spaces-zh`、`pane-zh`、`tabs-zh`、`workspace-chrome-zh`、`workspace-status-zh` 已由新版模組取代。若其他版面沒有引用這五個模組，可從設定目錄的 `mods/` 移除它們。
 
-## 包含哪些檔案
+## 使用
 
-| 路徑 | 說明 |
-|---|---|
-| `layouts/herdr-zh.json` | 版面：側欄、分頁列、窗格、右側面板、狀態列 |
-| `mods/spaces-zh`、`mods/agents-zh` | 側欄的「空間」「代理」清單 |
-| `mods/workspace-chrome-zh` | 側欄頂部（搜尋、收合）與底部（設定、新增機器） |
-| `mods/tabs-zh`、`mods/pane-zh` | 分頁列、窗格標題列 |
-| `mods/files-zh`、`mods/changes-zh` | 右側「檔案」「變更」面板 |
-| `mods/workspace-status-zh` | 底部狀態列 |
-| `mods/menu-zh`、`mods/new-menu-zh` | 右鍵選單、「＋」新增選單 |
-| `mods/picker-zh` | 快速切換（前往分頁、空間或代理） |
-| `mods/worktree-zh`、`mods/machine-add-zh` | 工作樹、新增機器對話框 |
-| `mods/toast-zh` | 通知 |
+- 隱藏側欄後，點分頁列左側的「展開側欄」按鈕即可恢復。在 **Settings › Look** 選擇「Herdr 正體中文」，可將「側欄按鈕」改成「收合為圖示列」，也可以設定「窗格間距」、「空間標記」及「子代理」。
+- 分頁超出可見範圍時，分頁列兩端會顯示隱藏分頁數。點數字可以從清單切換分頁。
+- 「這台電腦」或目前機器名稱在側欄底部。點開選單可切換機器、新增機器或開啟機器設定。代理數量顯示在「代理」標題旁。
+- 側欄的「搜尋或執行指令」會開啟 Herdr 指令面板。也可以用 `herdr-app do mod.open '{"name":"picker-zh"}'` 開啟正體中文快速切換。
+- 按 `Ctrl+Shift+L` 在版面間循環切換，或用 `herdr-app do layout.switch '{"name":"main"}'` 切回英文預設版面。
 
-這些 mod 和 Herdr 內建的 mod 一樣，會執行以下程式，沒有額外的行為：
-- `git`
-- `hc`（herdr-core）
-- `sh`／`powershell`
-- `open`：在遠端 Mac 上開啟系統設定。
+## 移除
 
-machine-add-zh 會讀取 `~/.ssh/config` 來列出主機。沒有任何 mod 自行連網。
+先切換到其他版面，再刪除設定目錄的 `layouts/herdr-zh.json`，以及與本專案 `mods/` 下同名的模組。若也要清除版面的側欄寬度等紀錄，可以刪除 `layouts/.state/herdr-zh.json`。
 
-## 與原版的差異
+## 翻譯範圍
 
-- **收合側欄會把整個側欄藏起來**：原版收合後會縮成 76px（macOS 以外為 44px）的圖示列，這裡改成和 `⌘B` 一樣把側欄整個隱藏。側欄隱藏時，分頁列最左側會出現「展開側欄」按鈕，點一下就恢復原本的寬度。
-- 舊版收合後留下的圖示列，可以點代理清單底下的「»」展開。
+設定視窗的內建項目、指令面板、歡迎頁、更新說明、macOS 原生選單，以及由 Herdr 直接叫出的確認、輸入、說明與預覽仍顯示英文。程式名稱、使用者名稱與路徑沿用原文。Git、herdr-core 或 Herdr 回傳的錯誤也可能是英文。
 
-## 已知限制
-
-- **仍是英文的部分**：這些都不是由版面的 mod 繪製，因此無法翻譯。
-  - Herdr 本身的畫面：設定、指令面板、歡迎頁、更新說明，以及 macOS 的選單列。
-  - Herdr 直接開啟的確認、輸入、說明、預覽對話框。
-  - Herdr 發出的其他錯誤通知。
-  - git／hc 回傳的錯誤訊息。
-- **不會跟著 Herdr 更新**：這些是內建版面的複本。Herdr 更新後，原版若有新功能或修正，這裡不會自動出現。
-- **用語**：空間、分頁、窗格、終端機、代理、工作樹。完整對照見 [RECIPE.md](RECIPE.md)。
-
-## 重新建置
-
-[RECIPE.md](RECIPE.md) 記錄了這個版面的完整組成與建置方式。要從新版 Herdr 重新製作時，可以把它交給 coding agent 照著做。
+[RECIPE.md](RECIPE.md) 說明版面結構、模組用途、升級方式和驗證步驟。版面及模組衍生自 Herdr App 的 0.1.21 版本，依 [Apache License 2.0](LICENSE) 授權。

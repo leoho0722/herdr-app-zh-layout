@@ -1,3 +1,4 @@
+// Localized for herdr-zh from Herdr App 0.1.21.
 // How notifications look. Anything can post one with notify({ title, body,
 // level, icon, action }); replace this mod to restyle them all. Click to
 // run its action (e.g. go to the agent) and dismiss it.

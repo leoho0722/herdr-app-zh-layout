@@ -1,3 +1,4 @@
+// Localized for herdr-zh from Herdr App 0.1.21.
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
 import { View, div, image, svg } from "gpui-kit";

@@ -2,187 +2,446 @@
   "id": "root",
   "cloned_from": {
     "name": "main",
-    "version": "0.1.17"
+    "version": "0.1.21"
   },
+  "title": "Herdr 正體中文",
   "type": "row",
+  "options": {
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "窗格間距",
+      "description": "分割窗格之間的距離。",
+      "default": "off",
+      "choices": [
+        {
+          "value": "off",
+          "label": "關閉"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "4": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 4,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 4,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [
+                    11,
+                    11,
+                    11,
+                    11
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        },
+        "8": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 8,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 8,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [
+                    11,
+                    11,
+                    11,
+                    11
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        },
+        "12": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 12,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 12,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [
+                    11,
+                    11,
+                    11,
+                    11
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        }
+      }
+    },
+    "sidebar_button": {
+      "kind": "choice",
+      "label": "側欄按鈕",
+      "description": "點擊側欄按鈕時的操作。",
+      "default": "hide",
+      "choices": [
+        {
+          "value": "rail",
+          "label": "收合為圖示列"
+        },
+        {
+          "value": "hide",
+          "label": "隱藏側欄"
+        }
+      ]
+    },
+    "space_marks": {
+      "kind": "choice",
+      "label": "空間標記",
+      "description": "側欄中空間標記的顯示方式。",
+      "default": "color",
+      "choices": [
+        {
+          "value": "color",
+          "label": "色點"
+        },
+        {
+          "value": "letter",
+          "label": "首字母或表情符號"
+        }
+      ]
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "子代理",
+      "description": "設定代理清單中子代理的初始顯示方式。個別代理的收合設定會保留。",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "展開"
+        },
+        {
+          "value": "folded",
+          "label": "收合"
+        }
+      ]
+    }
+  },
+  "preview": "mods/sheet-tabs/preview.svg",
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    16
+  ],
+  "background": "chrome",
+  "terminal_padding": [
+    6,
+    18
+  ],
   "children": [
     {
       "id": "sidebar",
       "type": "column",
+      "size": {
+        "px": 268
+      },
+      "min": 44,
+      "max": 480,
+      "resizable": false,
       "children": [
         {
-          "id": "brand",
+          "id": "sidebar-top",
           "type": "block",
-          "content": {
-            "mod": "workspace-chrome-zh"
-          },
           "size": {
             "px": 46
           },
-          "window_drag": true
+          "window_drag": true,
+          "content": {
+            "mod": "sheet-side-zh",
+            "props": {
+              "part": "top"
+            }
+          }
         },
         {
           "id": "sidebar-lists",
           "type": "column",
+          "divider": {
+            "width": 1,
+            "color": "border",
+            "hover": "accent",
+            "active": "accent"
+          },
           "children": [
             {
               "id": "spaces",
               "type": "block",
-              "content": {
-                "mod": "spaces-zh"
-              },
               "size": {
                 "weight": 1
               },
-              "min": 90
+              "min": 90,
+              "content": {
+                "mod": "sheet-side-zh",
+                "props": {
+                  "part": "spaces"
+                }
+              }
             },
             {
               "id": "agents",
               "type": "block",
-              "content": {
-                "mod": "agents-zh"
-              },
               "size": {
                 "weight": 1
               },
-              "min": 90
+              "min": 90,
+              "content": {
+                "mod": "sheet-side-zh",
+                "props": {
+                  "part": "agents"
+                }
+              }
             }
           ]
         },
         {
           "id": "sidebar-footer",
           "type": "block",
-          "content": {
-            "mod": "workspace-chrome-zh",
-            "props": {
-              "footer": true
-            }
-          },
           "size": {
-            "px": 69
+            "px": 32
+          },
+          "content": {
+            "mod": "sheet-side-zh",
+            "props": {
+              "part": "foot"
+            }
           }
         }
-      ],
-      "size": {
-        "px": 268
-      },
-      "min": 44,
-      "max": 480,
-      "background": "chrome",
-      "resizable": false
+      ]
     },
     {
       "id": "work",
       "type": "column",
+      "resizable": false,
       "children": [
         {
           "id": "tabs",
           "type": "block",
-          "content": {
-            "mod": "tabs-zh"
-          },
           "size": {
-            "px": 42
+            "px": 46
           },
-          "window_drag": true
+          "window_drag": true,
+          "content": {
+            "mod": "sheet-tabs-zh"
+          }
         },
         {
           "id": "work-body",
           "type": "row",
+          "resizable": false,
           "children": [
             {
-              "id": "main",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "pane-zh"
-                    },
-                    "reveal": "always",
-                    "height": 30,
-                    "position": "top"
+              "id": "sheet-left-margin",
+              "type": "row",
+              "size": {
+                "px": 8
+              },
+              "hidden": true,
+              "children": []
+            },
+            {
+              "id": "sheet",
+              "type": "row",
+              "background": "background",
+              "corners": {
+                "radii": [
+                  11,
+                  11,
+                  11,
+                  11
+                ],
+                "outside": "chrome"
+              },
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "background": "border",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "gap": 1,
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "background"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "focus_lone": false,
+                      "veil": 0.15,
+                      "lone": true,
+                      "header": {
+                        "content": {
+                          "mod": "sheet-pane-zh"
+                        },
+                        "program_background": true,
+                        "height": 32
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "hidden": true,
+                  "size": {
+                    "px": 368
                   },
-                  "background": "background",
-                  "border": {
-                    "width": 1,
-                    "color": "border"
-                  },
-                  "focus": {
-                    "width": 1,
-                    "color": "accent"
-                  },
-                  "radius": 10,
-                  "gap": 8,
-                  "lone": true
+                  "min": 280,
+                  "max": 900,
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "active": "files",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "files-zh",
+                            "props": {
+                              "bare": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "changes",
+                          "type": "block",
+                          "content": {
+                            "mod": "changes-zh",
+                            "props": {
+                              "bare": true
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "padding": [
+                    1,
+                    0
+                  ]
                 }
+              ],
+              "divider": {
+                "width": 1,
+                "color": "border"
               }
             },
             {
-              "id": "panel",
-              "type": "column",
-              "children": [
-                {
-                  "id": "panel-body",
-                  "type": "stack",
-                  "children": [
-                    {
-                      "id": "files",
-                      "type": "block",
-                      "content": {
-                        "mod": "files-zh"
-                      }
-                    },
-                    {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes-zh"
-                      }
-                    }
-                  ],
-                  "active": "files"
-                }
-              ],
+              "id": "sheet-right-margin",
+              "type": "row",
               "size": {
-                "px": 368
+                "px": 8
               },
-              "min": 280,
-              "max": 900,
-              "hidden": true
+              "children": []
             }
-          ],
-          "padding": 8,
-          "gap": 8
+          ]
         },
         {
-          "id": "status",
-          "type": "block",
-          "content": {
-            "mod": "workspace-status-zh"
-          },
+          "id": "work-bottom",
+          "type": "row",
           "size": {
-            "px": 28
-          }
+            "px": 8
+          },
+          "children": []
         }
-      ],
-      "resizable": false
+      ]
     }
-  ],
-  "background": "canvas",
-  "terminal_padding": [
-    14,
-    12
-  ],
-  "divider": {
-    "width": 1,
-    "color": "border"
-  },
-  "titlebar": "none",
-  "traffic_lights": [
-    12,
-    16
   ],
   "terminal_menu": "menu-zh",
   "toast": "toast-zh"
