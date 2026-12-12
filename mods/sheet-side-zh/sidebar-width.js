@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings } from "herdr";
-import { DEFAULT_SIDEBAR_WIDTH, MIN_EXPANDED_SIDEBAR_WIDTH, resizeSidebar } from "./sidebar.js";
+import { DEFAULT_SIDEBAR_WIDTH, resizeSidebar } from "./sidebar.js";
 
 function boundedWidth(width, min, max) {
   return Math.max(min, Math.min(max, Math.round(width)));
@@ -10,7 +10,7 @@ function boundedWidth(width, min, max) {
 export class SidebarWidth {
   start(node, event, cx) {
     cx.stop_propagation();
-    const min = Math.max(MIN_EXPANDED_SIDEBAR_WIDTH, node?.min ?? 0);
+    const min = Math.max(DEFAULT_SIDEBAR_WIDTH, node?.min ?? 0);
     const max = node?.max ?? Infinity;
     if (event.click_count === 2) {
       this.finish(cx);

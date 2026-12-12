@@ -2,7 +2,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
+import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, expandedWidth, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -127,15 +127,16 @@ export default class Tabs extends View {
     if (!sidebar) return;
 
     const width = sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
-    // Only on a switch from rail, or while hidden: a visible sidebar being dragged narrow is the user's.
+    // A visible rail stays visible until the setting changes or the user expands it.
     if (mode === "hide" && !expanded(width) && (previous === "rail" || sidebar.hidden)) {
       if (previous === "rail" && !sidebar.hidden) hideSidebar();
-      const remembered = shared(sidebarWidthKey());
-      resizeSidebar(expanded(remembered) ? remembered : DEFAULT_SIDEBAR_WIDTH);
+      resizeSidebar(expandedWidth(shared(sidebarWidthKey())));
     } else if (mode === "rail" && previous === "hide" && sidebar.hidden) {
       if (expanded(width)) setShared(sidebarWidthKey(), width);
       resizeSidebar(railWidth());
       showSidebar();
+    } else if (expanded(width) && width < DEFAULT_SIDEBAR_WIDTH) {
+      resizeSidebar(DEFAULT_SIDEBAR_WIDTH);
     }
   }
 
@@ -232,7 +233,7 @@ export default class Tabs extends View {
     const leftMargin = findNode(root, "sheet-left-margin");
     if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
       run(sidebar?.hidden ? "layout.show" : "layout.hide", { id: "sheet-left-margin" });
-    // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
+    // Reserve room for the window buttons when the sidebar is hidden or narrow.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(0, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 0;

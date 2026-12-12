@@ -2,7 +2,9 @@ import { layout, layoutOptions, run, setShared, shared, window } from "herdr";
 
 export const SIDEBAR = { id: "sidebar" };
 export const DEFAULT_SIDEBAR_WIDTH = 268;
+// Recognize expanded widths saved before the minimum was raised.
 export const expanded = width => typeof width === "number" && width >= 160;
+export const expandedWidth = width => expanded(width) ? Math.max(DEFAULT_SIDEBAR_WIDTH, width) : DEFAULT_SIDEBAR_WIDTH;
 export const railWidth = () => window()?.platform === "macos" ? 76 : 44;
 export const sidebarMode = () => layoutOptions().sidebar_button === "hide" ? "hide" : "rail";
 export const sidebarWidthKey = (name = shared("layout")) => JSON.stringify(["sidebar.width", name]);
@@ -42,8 +44,7 @@ export function toggleSidebar() {
   const width = sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
   if (sidebar.hidden || !expanded(width)) {
     rememberWidth(root, sidebar);
-    const remembered = shared(sidebarWidthKey());
-    resizeSidebar(expanded(width) ? width : expanded(remembered) ? remembered : DEFAULT_SIDEBAR_WIDTH);
+    resizeSidebar(expandedWidth(expanded(width) ? width : shared(sidebarWidthKey())));
     if (sidebar.hidden) showSidebar();
     return;
   }
