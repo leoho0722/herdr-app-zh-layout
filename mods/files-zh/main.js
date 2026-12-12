@@ -1,8 +1,9 @@
 // Localized for herdr-zh from Herdr App 0.1.21.
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Button, Editor, EditorState, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, notify, theme, settings, window, props } from "herdr";
+import { isImageExtension, loadImagePreview } from "./image-preview.js";
 import { PanelWidth } from "./panel-width.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
@@ -298,27 +299,46 @@ export default class Files extends View {
 
   show(path, cx) {
     this.preview?.code?.release();
+    const released = this.preview?.image?.release();
     this.preview = path ? { path } : null;
-    if (!path) return;
+    if (!path) return released;
     const preview = this.preview;
     const context = this.context, root = this.root, on = this.on;
     const current = () => this.preview === preview && this.current(context);
+    const name = path.split("/").pop();
+    const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "txt";
+    preview.isImage = isImageExtension(ext);
     cx.spawn(async cx => {
       try {
-        const text = await readTextFile(under(root, path), { on });
+        const absolute = under(root, path);
+        if (preview.isImage) {
+          const result = await loadImagePreview(absolute, ext, on, current);
+          if (!result) return;
+          if (!current()) { await result.release?.(); return; }
+          if (result.error) preview.error = result.error;
+          else preview.image = result;
+          return;
+        }
+        const text = await readTextFile(absolute, { on });
         if (!current()) return;
         if (text === null) { preview.error = "找不到此檔案"; return; }
         if (text.includes("\0")) { preview.error = "二進位檔案無法預覽"; return; }
         if (text.length === 0) { preview.empty = true; return; }
-        const name = path.split("/").pop();
-        const t = theme(), ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "txt";
+        const t = theme();
         preview.truncated = text.length > PREVIEW_LIMIT;
         preview.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true, soft_wrap: this.wrap,
           value: preview.truncated ? text.slice(0, PREVIEW_LIMIT) : text,
           syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
-      } catch { if (current()) preview.error = "無法預覽此檔案。檔案可能過大、無法讀取，或編碼不支援。"; }
+      } catch {
+        if (current()) preview.error = preview.isImage ? "無法讀取此圖片的預覽。"
+          : "無法預覽此檔案。檔案可能過大、無法讀取，或編碼不支援。";
+      }
       finally { cx.notify(); }
     });
+  }
+
+  close() {
+    return this.show(null);
   }
 
   visibleRows() {
@@ -519,7 +539,7 @@ export default class Files extends View {
   }
 
   filePreview(t, header) {
-    const { path, code, error, empty, truncated } = this.preview;
+    const { path, code, error, empty, truncated, image: picture, isImage } = this.preview;
     const absolute = under(this.root, path);
     const fullPath = /^(?:[A-Z]:[\\/]|\\\\)/i.test(this.root) ? absolute.replaceAll("/", "\\") : absolute;
     const name = path.split("/").pop();
@@ -527,11 +547,11 @@ export default class Files extends View {
       .child(header.child(action(t, "back", h_flex().gap(3).items_center()
         .child(toolIcon("chevron-left", 13, t.muted)).child("檔案"), "返回檔案清單（Esc）", cx => this.back(cx)))
         .child(div().flex_1())
-        .child(action(t, "wrap", "自動換行", this.wrap ? "關閉自動換行" : "開啟自動換行", cx => {
+        .when(!isImage, el => el.child(action(t, "wrap", "自動換行", this.wrap ? "關閉自動換行" : "開啟自動換行", cx => {
           this.wrap = !this.wrap;
           code.set_soft_wrap(this.wrap);
           cx.notify();
-        }, { selected: Boolean(code) && this.wrap, disabled: !code }))
+        }, { selected: Boolean(code) && this.wrap, disabled: !code })))
         .child(action(t, "copy-path", "複製路徑", "複製完整檔案路徑", cx => {
           cx.write_to_clipboard(fullPath);
           notify({ title: "已複製檔案路徑" });
@@ -542,7 +562,9 @@ export default class Files extends View {
           .child(div().truncate().font_semibold().child(name))
           .child(div().truncate().text_size(11).text_color(t.muted).child(parentOf(path) || this.root)))
         .child(div().flex_none().text_size(11).text_color(t.muted).child("唯讀")))
-      .child(code ? Editor.new(code).font_family(settings().font_family).text_size(settings().font_size).flex_1().min_w(0).min_h(0)
+      .child(picture ? v_flex().flex_1().min_w(0).min_h(0).p(12).overflow_hidden()
+        .child(image(picture.source).id(picture.source).w_full().flex_1().min_h(0))
+        : code ? Editor.new(code).font_family(settings().font_family).text_size(settings().font_size).flex_1().min_w(0).min_h(0)
         : this.message(t, error ?? (empty ? "這個檔案沒有內容" : "載入預覽中…"), null, error ? cx => { this.show(path, cx); cx.notify(); } : null))
       .when(truncated, el => el.child(div().flex_none().px(12).py(4).border_t(1).border_color(t.border)
         .text_size(11).text_color(t.muted).child("僅預覽檔案開頭的 400,000 個字元")));
