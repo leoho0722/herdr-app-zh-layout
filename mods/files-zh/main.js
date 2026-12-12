@@ -1,8 +1,9 @@
 // Localized for herdr-zh from Herdr App 0.1.21.
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props } from "herdr";
+import { v_flex, h_flex, Button, Editor, EditorState, Input, InputState, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, notify, theme, settings, window, props } from "herdr";
+import { PanelWidth } from "./panel-width.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -56,8 +57,23 @@ function location() {
 }
 const key = () => JSON.stringify(location());
 const under = (root, path) => `${root.endsWith("/") ? root : root + "/"}${path}`;
+const parentOf = path => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+const normalize = text => text.normalize("NFC").toLowerCase();
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
-const PER_FOLDER = 500, TOTAL = 5000;
+const PER_FOLDER = 500, TOTAL = 5000, ROW_HEIGHT = 30, PREVIEW_LIMIT = 400000;
+const GIT_LABEL = { A: "新增或未追蹤", M: "已修改", D: "已刪除", U: "有衝突" };
+const fileIcon = (name, size, color) => svg(`mods/files-zh/${name}.svg`).size(size).flex_none().text_color(color);
+const toolIcon = (name, size, color) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none().text_color(color);
+
+function action(t, id, label, hint, click, { selected = false, disabled = false } = {}) {
+  return Button.new(`files-${id}`).h(26).px(7).gap(4).flex_none().flex().items_center().rounded(6).text_size(11.5)
+    .accessibility_label(hint).tooltip(hint).disabled(disabled)
+    .text_color(disabled ? t.dim : selected ? t.foreground : t.muted)
+    .when(selected, el => el.bg(t.selected))
+    .when(!disabled, el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)).focus(s => s.bg(t.selected)))
+    .on_click((_e, cx) => { cx.stop_propagation(); click(cx); })
+    .child(label);
+}
 
 async function directory(path, on) {
   const windowsDirectory = async () => {
@@ -87,7 +103,23 @@ async function directory(path, on) {
 export default class Files extends View {
   init(_props, cx) {
     this.saved = new Map();
-    this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
+    this.panelWidth = new PanelWidth();
+    this.handle = cx.focus_handle();
+    this.treeScroll = VirtualListScrollHandle.new();
+    this.filterScroll = VirtualListScrollHandle.new();
+    this.wrap = true;
+    this.input = InputState.new({ placeholder: "篩選已載入的檔案…" });
+    this.input.on("change", (_e, cx) => {
+      this.selected = null;
+      if (this.filter) this.filterScroll.scroll_to_item(0);
+      cx.notify();
+    });
+    this.input.on("submit", (_e, cx) => {
+      const rows = this.visibleRows();
+      this.openRow(rows.find(row => row.path === this.selected) ?? rows[0], cx);
+    });
+    this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.refresh(cx);
     cx.timer.every(500, cx => this.refreshIfDue(cx));
   }
@@ -128,28 +160,58 @@ export default class Files extends View {
     return this.context === context && key() === context.key;
   }
 
-  async loadFolder(path, context) {
-    const { on, cwd: root } = context;
-    const entries = await directory(path ? under(root, path) : root, on);
-    if (!this.current(context) || (path && !this.folders.has(path))) return;
-    const used = [...this.entries.entries()].filter(([p]) => p !== path).reduce((n, [, e]) => n + e.length, 0);
-    this.entries.set(path, entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used))).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)));
-    if (entries.length > PER_FOLDER || used + entries.length > TOTAL) this.limited = true;
+  loadFolder(path, context, cx) {
+    if (path && !this.folders.has(path)) return;
+    if (this.pending.has(path)) return this.pending.get(path);
+    const { on, cwd } = context;
+    const current = () => this.current(context) && this.pending.get(path) === request;
+    const request = directory(path ? under(cwd, path) : cwd, on).then(entries => {
+      if (!current()) return;
+      const used = [...this.entries.values()].reduce((n, entries) => n + entries.length, 0) - (this.entries.get(path)?.length ?? 0);
+      const capacity = Math.max(0, Math.min(PER_FOLDER, TOTAL - used));
+      const visible = entries.slice(0, capacity).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+      this.entries.set(path, visible);
+      this.folderErrors.delete(path);
+      if (entries.length > capacity) this.limited.add(path);
+      else this.limited.delete(path);
+      const children = new Set(visible.filter(entry => entry.dir).map(entry => entry.name));
+      for (const open of this.folders) {
+        if (parentOf(open) === path && !children.has(open.slice(path ? path.length + 1 : 0))) this.collapse(open);
+      }
+    }).catch(error => {
+      if (current()) this.folderErrors.set(path, String(error));
+    }).finally(() => {
+      if (this.context === context && this.pending.get(path) === request) this.pending.delete(path);
+      cx.notify();
+    });
+    this.pending.set(path, request);
+    return request;
   }
 
-  refresh(cx) {
-    const { cwd, on } = location(), next = key();
+  refresh(cx, manual = false) {
+    const locationNow = location();
+    const { cwd, on } = locationNow, next = JSON.stringify(locationNow);
     const visiting = next !== this.context?.key;
     if (visiting) {
       if (this.context) {
-        this.saved.set(this.context.key, { folders: this.folders, file: this.file });
+        this.saved.set(this.context.key, { folders: this.folders, file: this.preview?.path, filter: this.input.value(), selected: this.selected });
         this.context.watch?.pending?.cancel();
       }
       const saved = this.saved.get(next);
-      this.context = { key: next, cwd, on, dirtyAt: 0 }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      this.pending = new Set(); this.marks = {}; this.show(null); this.error = null; this.limited = false;
-      this.loading = false;
-      if (saved?.file) this.show(saved.file, cx);
+      this.context = { key: next, cwd, on, dirtyAt: 0 };
+      this.root = cwd;
+      this.on = on;
+      this.entries = new Map();
+      this.folders = new Set(saved?.folders);
+      this.pending = new Map();
+      this.folderErrors = new Map();
+      this.limited = new Set();
+      this.marks = {};
+      const filter = saved?.filter ?? "";
+      if (this.input.value() !== filter) this.input.set_value(filter);
+      this.selected = saved?.selected ?? null;
+      this.loading = this.manualRefresh = false;
+      this.show(saved?.file, cx);
     }
     const context = this.context;
     const now = Date.now();
@@ -162,22 +224,28 @@ export default class Files extends View {
     if (this.loading) return;
     if (context.catchUp && !context.dirtyAt) context.dirtyAt = now + 1;
     const request = {
-      after: visiting ? now + 1 : context.dirtyAt || (context.lastStatus ?? -1) + 1,
+      after: visiting || manual ? now + 1 : context.dirtyAt || (context.lastStatus ?? -1) + 1,
       visiting,
-      urgent: visiting || context.catchUp,
-      allowInactive: visiting,
+      urgent: visiting || manual || context.catchUp,
+      allowInactive: visiting || manual,
     };
     context.catchUp = false;
     context.pollAt = context.watchAt = now + 10000;
     this.loading = true;
-    this.limited = false;
+    this.manualRefresh = manual;
     cx.spawn(async cx => {
       try {
         this.watch(cwd, context, cx);
         const dirtyAtListing = context.dirtyAt;
         for (const path of ["", ...this.folders]) {
           if (!this.current(context)) return;
-          await this.loadFolder(path, context);
+          await this.loadFolder(path, context, cx);
+          if (!path && this.folderErrors.has("")) return;
+        }
+        if (!this.current(context)) return;
+        if (visiting && !this.preview) {
+          const rows = this.visibleRows();
+          if (rows.length) this.scroll().scroll_to_item(Math.max(0, rows.findIndex(row => row.path === this.selected)));
         }
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
         if (!this.current(context)) return;
@@ -202,90 +270,294 @@ export default class Files extends View {
         }
         if (!this.current(context)) return;
         if (context.dirtyAt <= covered) context.dirtyAt = 0;
-        this.marks = marks; this.error = null;
-      } catch (e) { if (this.current(context)) this.error = String(e); }
-      finally {
-        if (this.context === context) this.loading = false;
+        this.marks = marks;
+      } finally {
+        if (this.context === context) this.loading = this.manualRefresh = false;
         cx.notify();
       }
     });
   }
 
-  toggle(path, cx) {
-    if (this.folders.has(path)) {
-      for (const folder of [...this.folders]) if (folder === path || folder.startsWith(path + "/")) {
-        this.folders.delete(folder);
-        this.entries.delete(folder);
-      }
-    } else {
-      this.folders.add(path);
-      if (!this.entries.has(path) && !this.pending.has(path)) {
-        const context = this.context;
-        this.pending.add(path);
-        cx.spawn(async cx => {
-          try { await this.loadFolder(path, context); }
-          catch (e) { if (this.current(context)) this.error = String(e); }
-          finally { if (this.context === context) this.pending.delete(path); cx.notify(); }
-        });
-      }
+  collapse(path) {
+    for (const folder of this.folders) {
+      if (path && folder !== path && !folder.startsWith(path + "/")) continue;
+      this.folders.delete(folder);
+      this.entries.delete(folder);
+      this.pending.delete(folder);
+      this.folderErrors.delete(folder);
+      this.limited.delete(folder);
     }
-    cx.notify();
+  }
+
+  expand(path, cx) {
+    if (this.folders.has(path)) return;
+    this.folders.add(path);
+    const context = this.context;
+    cx.spawn(cx => this.loadFolder(path, context, cx));
   }
 
   show(path, cx) {
-    this.code?.release(); this.code = null; this.file = path; this.fileError = null;
-    if (!path || !cx) return;
+    this.preview?.code?.release();
+    this.preview = path ? { path } : null;
+    if (!path) return;
+    const preview = this.preview;
     const context = this.context, root = this.root, on = this.on;
+    const current = () => this.preview === preview && this.current(context);
     cx.spawn(async cx => {
       try {
         const text = await readTextFile(under(root, path), { on });
-        if (this.file !== path || !this.current(context)) return;
-        if (text === null) { this.fileError = "此檔案已無法使用"; return; }
-        if (text.includes("\0")) { this.fileError = "二進位檔案 · 沒有文字預覽"; return; }
-        const t = theme(), ext = path.includes(".") ? path.split(".").pop() : "txt";
-        this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true,
-          value: text.length > 400000 ? text.slice(0, 400000) + "\n…（檔案已截斷）" : text,
+        if (!current()) return;
+        if (text === null) { preview.error = "找不到此檔案"; return; }
+        if (text.includes("\0")) { preview.error = "二進位檔案無法預覽"; return; }
+        if (text.length === 0) { preview.empty = true; return; }
+        const name = path.split("/").pop();
+        const t = theme(), ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "txt";
+        preview.truncated = text.length > PREVIEW_LIMIT;
+        preview.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true, soft_wrap: this.wrap,
+          value: preview.truncated ? text.slice(0, PREVIEW_LIMIT) : text,
           syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
-      } catch { if (this.file === path && this.current(context)) this.fileError = "無法預覽此檔案（二進位檔、檔案過大或無法讀取）"; }
+      } catch { if (current()) preview.error = "無法預覽此檔案。檔案可能過大、無法讀取，或編碼不支援。"; }
       finally { cx.notify(); }
     });
   }
 
-  rows(prefix, depth, out, t) {
-    if (out.length >= TOTAL || depth > 40) return out;
-    for (const entry of this.entries.get(prefix) ?? []) {
-      if (out.length >= TOTAL) break;
-      const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path), mark = this.marks[under(this.root, path)];
-      out.push(h_flex().id(`file-${path}`).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
-        .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.show(path, cx))
-        .child(entry.dir ? svg(`mods/files-zh/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
-        .child(svg(`mods/files-zh/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().min_w(0).truncate().child(entry.name))
-        .when(Boolean(mark), el => el.child(div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.blocked).child(mark))));
-      if (entry.dir && open) this.rows(path, depth + 1, out, t);
+  visibleRows() {
+    const rows = [], query = normalize(this.filter);
+    const walk = (parent, depth) => {
+      if (depth > 40) return;
+      for (const entry of this.entries.get(parent) ?? []) {
+        const path = parent ? `${parent}/${entry.name}` : entry.name;
+        const open = entry.dir && this.folders.has(path);
+        if (!query || normalize(path).includes(query)) rows.push({ ...entry, path, parent, open, depth });
+        if (open) walk(path, depth + 1);
+      }
+    };
+    walk("", 0);
+    return rows;
+  }
+
+  get filter() {
+    return this.input.value().trim();
+  }
+
+  scroll() {
+    return this.filter ? this.filterScroll : this.treeScroll;
+  }
+
+  selectRow(rows, index) {
+    const row = rows[index];
+    if (!row) return;
+    this.selected = row.path;
+    const scroll = this.scroll(), top = scroll.offset().y, height = scroll.viewport_size().height;
+    if (index * ROW_HEIGHT < top || (index + 1) * ROW_HEIGHT > top + height) scroll.scroll_to_item(index, "center");
+  }
+
+  clearFilter() {
+    this.input.set_value("");
+    this.selected = null;
+  }
+
+  openRow(row, cx) {
+    if (!row) return;
+    this.input.blur();
+    this.handle.focus();
+    if (!row.dir) {
+      this.selected = row.path;
+      this.show(row.path, cx);
+    } else if (this.filter) {
+      this.clearFilter();
+      this.expand(row.path, cx);
+      const rows = this.visibleRows();
+      this.selectRow(rows, rows.findIndex(item => item.path === row.path));
+    } else {
+      this.selected = row.path;
+      if (row.open) this.collapse(row.path);
+      else this.expand(row.path, cx);
     }
-    return out;
+    cx.notify();
+  }
+
+  back(cx) {
+    this.show(null);
+    this.handle.focus();
+    const rows = this.visibleRows();
+    this.selectRow(rows, rows.findIndex(row => row.path === this.selected));
+    cx.notify();
+  }
+
+  onKey(event, cx) {
+    const { key, keystroke } = event;
+    if (keystroke === "escape" && this.preview) {
+      cx.stop_propagation();
+      this.back(cx);
+      return;
+    }
+    if (this.preview || (!this.handle.is_focused() && !this.inputFocused)) return;
+    if ((keystroke === "cmd-f" || keystroke === "ctrl-f") && this.root) {
+      cx.stop_propagation();
+      this.input.focus();
+      return;
+    }
+    if (keystroke === "escape" && this.input.value()) {
+      cx.stop_propagation();
+      this.clearFilter();
+      cx.notify();
+      return;
+    }
+    if (keystroke !== key || !["up", "down", "left", "right", "enter"].includes(key)) return;
+    if (this.inputFocused && !["up", "down"].includes(key)) return;
+    if (this.filter && (key === "left" || key === "right")) return;
+    const rows = this.visibleRows();
+    if (!rows.length) return;
+    const index = rows.findIndex(row => row.path === this.selected);
+    const row = rows[index];
+    cx.stop_propagation();
+    if (key === "enter") {
+      this.openRow(row ?? rows[0], cx);
+    } else if (key === "up" || key === "down") {
+      this.selectRow(rows, index < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, index + (key === "up" ? -1 : 1))));
+    } else if (key === "right" && row?.dir) {
+      if (!row.open) this.expand(row.path, cx);
+      else if (rows[index + 1]?.parent === row.path) this.selectRow(rows, index + 1);
+    } else if (key === "left" && row) {
+      if (row.open) this.collapse(row.path);
+      else this.selectRow(rows, rows.findIndex(item => item.path === row.parent));
+    }
+    cx.notify();
+  }
+
+  row(t, row, filtering) {
+    const { dir, path, parent, open, depth, name } = row;
+    const mark = this.marks[under(this.root, path)];
+    const error = open && this.folderErrors.get(path);
+    const status = error ? "讀取失敗" : open && this.pending.has(path) && !this.entries.has(path) ? "載入中…" :
+      open && this.entries.get(path)?.length === 0 && !this.limited.has(path) ? "空資料夾" : "";
+    const hint = [path, GIT_LABEL[mark], error || status].filter(Boolean).join(" · ");
+    const selected = this.selected === path;
+    const markColor = mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.blocked;
+    return h_flex().id(path).w_full().min_w(0).h(ROW_HEIGHT).items_center().px(7).gap(6).rounded(6)
+      .pl(filtering ? 7 : 7 + Math.min(depth, 7) * 13).cursor_pointer().hover(s => s.bg(t.hover))
+      .role(filtering ? "list_box_option" : "tree_item").aria_selected(selected)
+      .when(selected, el => el.bg(t.selected).aria_active_descendant())
+      .accessibility_label(hint).tooltip(hint)
+      .when(!filtering, el => el.child(dir ? fileIcon(`chevron-${open ? "down" : "right"}`, 12, t.muted) : div().w(12).flex_none()))
+      .child(fileIcon(dir ? "folder" : "file", 14, dir ? t.accent : t.muted))
+      .child(div().flex_1().min_w(0).truncate().when(dir, el => el.font_medium()).child(name))
+      .when(filtering && Boolean(parent), el => el.child(div().min_w(0).max_w(100).truncate().text_size(11).text_color(t.muted).child(parent)))
+      .when(Boolean(status), el => el.child(div().flex_none().text_size(11).text_color(error ? t.ansi1 : t.muted).child(status)))
+      .when(Boolean(mark), el => el.child(div().w(18).h(18).flex_none().flex().items_center().justify_center().rounded(4)
+        .bg(t.raised).text_size(10.5).font_semibold().text_color(markColor).child(mark)));
+  }
+
+  tree(t) {
+    const rows = this.visibleRows(), filtering = Boolean(this.filter), context = this.context;
+    const id = filtering ? "files-results" : "files-tree";
+    const error = this.folderErrors.get("");
+    const loading = this.pending.has("") && !this.entries.has("");
+    const empty = !this.root ? "切換至有工作資料夾的窗格" : error ? "無法讀取工作資料夾" :
+      loading || !this.entries.has("") ? "載入檔案中…" : filtering ? "找不到符合的項目" : "這個資料夾是空的";
+    return v_flex().flex_1().min_h(0).min_w(0)
+      .when(Boolean(error) && rows.length > 0, el => el.child(div().flex_none().px(12).py(4).truncate()
+        .text_size(11.5).text_color(t.ansi1).tooltip(error).child("重新整理失敗 · 顯示上次讀取的清單")))
+      .child(rows.length ? div().flex_1().min_h(0).min_w(0).relative().overflow_hidden().mx(6).mt(5)
+        .role(filtering ? "list_box" : "tree").accessibility_label(filtering ? "篩選結果" : "檔案清單")
+        .child(v_virtual_list(id, rows.length, ROW_HEIGHT, index => rows[index].path,
+          range => rows.slice(range.start, range.end).map(row => this.row(t, row, filtering)))
+          .track_scroll(this.scroll()).on_item_click((path, cx) => {
+            if (!this.current(context) || this.preview) return;
+            this.openRow(rows.find(row => row.path === path), cx);
+          }).size_full())
+        .child(Scrollbar.vertical(id).viewport_from_layout().absolute().inset_0())
+        : this.message(t, empty, error, error ? cx => this.reload(cx) : null))
+      .when(this.entries.has(""), el => el.child(h_flex().h(27).flex_none().px(12).gap(8).items_center().border_t(1).border_color(t.border)
+        .text_size(11).text_color(t.muted)
+        .child(div().flex_1().min_w(0).truncate().child(filtering ? `${rows.length} 筆結果` : `${rows.length} 個項目`))
+        .when(this.manualRefresh, el => el.child("重新整理中…"))
+        .when(this.limited.size > 0, el => el.child(div().flex_none()
+          .tooltip("每個資料夾最多顯示 500 個項目，合計最多 5,000 個項目").child("已達顯示上限")))));
+  }
+
+  message(t, title, detail, retry) {
+    return v_flex().flex_1().min_w(0).min_h(0).items_center().justify_center().gap(7).p(12).overflow_hidden()
+      .child(toolIcon("file-text", 22, t.muted))
+      .child(div().max_w_full().text_color(t.muted).text_center().child(title))
+      .when(Boolean(detail), el => el.child(div().max_w_full().truncate().text_size(11).text_color(t.dim).tooltip(detail).child(detail)))
+      .when(Boolean(retry), el => el.child(action(t, "retry", "重試", title, retry)));
+  }
+
+  reload(cx) {
+    this.refresh(cx, true);
+    cx.notify();
+  }
+
+  browser(t, header) {
+    const root = this.root;
+    const label = root?.split(/[\\/]/).filter(Boolean).pop() ?? root;
+    return v_flex().flex_1().min_w(0).min_h(0)
+      .child(header.child(div().flex_1().font_semibold().child("檔案"))
+        .when(Boolean(root), el => el
+          .child(action(t, "collapse", "收合全部", "收合所有資料夾", cx => {
+            this.collapse(""); cx.notify();
+          }, { disabled: !this.folders.size }))
+          .child(action(t, "refresh", "重新整理", "重新讀取檔案清單", cx => this.reload(cx), { disabled: this.loading }))))
+      .when(Boolean(root), el => el.child(v_flex().flex_none().min_w(0).px(10).pt(3).pb(8).gap(8).border_b(1).border_color(t.border)
+        .child(h_flex().min_w(0).gap(7).items_center().tooltip(root)
+          .child(fileIcon("folder", 16, t.accent))
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(div().truncate().font_medium().child(label))
+            .child(div().truncate().text_size(11).text_color(t.muted).child(root))))
+        .child(h_flex().id("files-filter").h(30).min_w(0).px(7).gap(6).items_center().rounded(6).bg(t.raised).border_1()
+          .border_color(this.inputFocused ? t.accent : t.border)
+          .child(toolIcon("search", 13, t.muted))
+          .child(Input.new(this.input).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground).accessibility_label("篩選已載入的檔案"))
+          .when(Boolean(this.input.value()), el => el.child(action(t, "clear", toolIcon("x", 12, t.muted), "清除篩選", cx => {
+            this.clearFilter();
+            this.input.focus();
+            cx.notify();
+          }))))))
+      .child(this.tree(t));
+  }
+
+  filePreview(t, header) {
+    const { path, code, error, empty, truncated } = this.preview;
+    const absolute = under(this.root, path);
+    const fullPath = /^(?:[A-Z]:[\\/]|\\\\)/i.test(this.root) ? absolute.replaceAll("/", "\\") : absolute;
+    const name = path.split("/").pop();
+    return v_flex().flex_1().min_w(0).min_h(0)
+      .child(header.child(action(t, "back", h_flex().gap(3).items_center()
+        .child(toolIcon("chevron-left", 13, t.muted)).child("檔案"), "返回檔案清單（Esc）", cx => this.back(cx)))
+        .child(div().flex_1())
+        .child(action(t, "wrap", "自動換行", this.wrap ? "關閉自動換行" : "開啟自動換行", cx => {
+          this.wrap = !this.wrap;
+          code.set_soft_wrap(this.wrap);
+          cx.notify();
+        }, { selected: Boolean(code) && this.wrap, disabled: !code }))
+        .child(action(t, "copy-path", "複製路徑", "複製完整檔案路徑", cx => {
+          cx.write_to_clipboard(fullPath);
+          notify({ title: "已複製檔案路徑" });
+        })))
+      .child(h_flex().flex_none().min_w(0).px(12).pt(4).pb(9).gap(8).items_center().border_b(1).border_color(t.border)
+        .child(fileIcon("file", 17, t.accent))
+        .child(v_flex().flex_1().min_w(0).gap(2).tooltip(fullPath)
+          .child(div().truncate().font_semibold().child(name))
+          .child(div().truncate().text_size(11).text_color(t.muted).child(parentOf(path) || this.root)))
+        .child(div().flex_none().text_size(11).text_color(t.muted).child("唯讀")))
+      .child(code ? Editor.new(code).font_family(settings().font_family).text_size(settings().font_size).flex_1().min_w(0).min_h(0)
+        : this.message(t, error ?? (empty ? "這個檔案沒有內容" : "載入預覽中…"), null, error ? cx => { this.show(path, cx); cx.notify(); } : null))
+      .when(truncated, el => el.child(div().flex_none().px(12).py(4).border_t(1).border_color(t.border)
+        .text_size(11).text_color(t.muted).child("僅預覽檔案開頭的 400,000 個字元")));
   }
 
   render(cx) {
     if (key() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
-    const t = theme();
-    const font = this.code ? settings() : null;
-    const bare = props()?.bare === true;
-    return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
+    const t = theme(), { bare: isBare, resize_panel: resizePanel } = props() ?? {};
+    const bare = isBare === true;
+    const header = h_flex().h(bare ? 34 : 42).flex_none().min_w(0).px(10).gap(4).items_center();
+    const body = v_flex().id("files").size_full().min_w(0).min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
-      .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center()
-        .when(bare, el => el.text_size(12.5))
-        .when(!bare, el => el.border_b(1).border_color(t.border))
-        .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
-        .child((bare ? div().font_medium() : div().font_semibold()).child("檔案"))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(bare ? 12.5 : 12).text_color(t.dim).child(this.file ?? this.root?.split(/[\\/]/).pop() ?? "")))
-      .when(!this.file, el => el.child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(this.rows("", 0, [], t))
-        .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "載入檔案中…" : this.root ? "沒有檔案" : "沒有資料夾"))))
-        .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("檔案清單上限為每個資料夾 500 個項目，總共 5,000 個項目")))))
-      .when(Boolean(this.file), el => el.child(this.code
-        ? Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)
-        : div().p(12).text_color(t.dim).child(this.fileError || "載入檔案中…")));
+      .track_focus(this.handle).tab_stop(true).on_key_down((event, cx) => this.onKey(event, cx))
+      .child(this.preview ? this.filePreview(t, header) : this.browser(t, header));
+    return resizePanel ? this.panelWidth.render(t, body, resizePanel) : body;
   }
 }

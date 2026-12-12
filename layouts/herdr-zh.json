@@ -394,7 +394,8 @@
                           "content": {
                             "mod": "files-zh",
                             "props": {
-                              "bare": true
+                              "bare": true,
+                              "resize_panel": "panel"
                             }
                           }
                         },
