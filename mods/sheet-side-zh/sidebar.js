@@ -2,7 +2,8 @@ import { layout, layoutOptions, run, setShared, shared, window } from "herdr";
 
 export const SIDEBAR = { id: "sidebar" };
 export const DEFAULT_SIDEBAR_WIDTH = 268;
-export const expanded = width => typeof width === "number" && width >= 160;
+export const MIN_EXPANDED_SIDEBAR_WIDTH = 160;
+export const expanded = width => typeof width === "number" && width >= MIN_EXPANDED_SIDEBAR_WIDTH;
 export const railWidth = () => window()?.platform === "macos" ? 76 : 44;
 export const sidebarMode = () => layoutOptions().sidebar_button === "hide" ? "hide" : "rail";
 export const sidebarWidthKey = (name = shared("layout")) => JSON.stringify(["sidebar.width", name]);

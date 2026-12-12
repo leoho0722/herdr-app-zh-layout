@@ -6,6 +6,7 @@
   },
   "title": "Herdr 正體中文",
   "type": "row",
+  "resizable": false,
   "options": {
     "pane_gaps": {
       "kind": "choice",

@@ -4,6 +4,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
+import { SidebarWidth } from "./sidebar-width.js";
 import { SpaceList } from "./spaces.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
@@ -12,6 +13,7 @@ export default class SheetSide extends View {
     const options = props();
     if (options?.menu) { this.menu = new SidebarMenu(options, cx); return; }
     this.part = options?.part ?? "spaces";
+    this.widthGrip = new SidebarWidth();
     const persist = !checking();
     if (this.part === "spaces") {
       this.spaces = new SpaceList(cx, persist);
@@ -147,6 +149,15 @@ export default class SheetSide extends View {
           .on_click(toggleSidebar).child("»"))));
   }
 
+  renderPart(t, narrow, width) {
+    switch (this.part) {
+      case "top": return this.top(t, narrow, window()?.platform === "macos", width);
+      case "foot": return this.footer(t, narrow);
+      case "agents": return this.agents ? this.agentList(t, narrow) : div().size_full();
+      default: return this.spaces ? this.spaceList(t, narrow, window()?.platform === "macos", width) : div().size_full();
+    }
+  }
+
   render() {
     const t = theme();
     if (this.menu) return this.menu.render(t);
@@ -155,11 +166,7 @@ export default class SheetSide extends View {
     const width = node?.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
     const narrow = !expanded(width);
     if (this.part === "top") rememberWidth(root, node);
-    switch (this.part) {
-      case "top": return this.top(t, narrow, window()?.platform === "macos", width);
-      case "foot": return this.footer(t, narrow);
-      case "agents": return this.agents ? this.agentList(t, narrow) : div().size_full();
-      default: return this.spaces ? this.spaceList(t, narrow, window()?.platform === "macos", width) : div().size_full();
-    }
+    const body = this.renderPart(t, narrow, width);
+    return node && !node.hidden && !narrow ? this.widthGrip.render(t, body, node, this.part) : body;
   }
 }
