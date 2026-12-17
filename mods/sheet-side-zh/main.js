@@ -2,6 +2,7 @@
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
+import { DiskUsage } from "./disk.js";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SidebarWidth } from "./sidebar-width.js";
@@ -15,7 +16,9 @@ export default class SheetSide extends View {
     this.part = options?.part ?? "spaces";
     this.widthGrip = new SidebarWidth();
     const persist = !checking();
-    if (this.part === "spaces") {
+    if (this.part === "foot") {
+      this.disk = new DiskUsage(cx, persist);
+    } else if (this.part === "spaces") {
       this.spaces = new SpaceList(cx, persist);
       this.scroll = ScrollHandle.new();
     } else if (this.part === "agents") {
@@ -152,7 +155,9 @@ export default class SheetSide extends View {
   renderPart(t, narrow, width) {
     switch (this.part) {
       case "top": return this.top(t, narrow, window()?.platform === "macos", width);
-      case "foot": return this.footer(t, narrow);
+      case "foot": return v_flex().size_full()
+        .child(this.disk.render(t, narrow))
+        .child(div().h(32).flex_none().child(this.footer(t, narrow)));
       case "agents": return this.agents ? this.agentList(t, narrow) : div().size_full();
       default: return this.spaces ? this.spaceList(t, narrow, window()?.platform === "macos", width) : div().size_full();
     }
