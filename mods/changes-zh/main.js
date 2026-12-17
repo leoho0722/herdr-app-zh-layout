@@ -5,6 +5,7 @@ import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, window,
 import { git, gitError, headRef, repositoryInfo, changeGroups, diffArgs, applyStats } from "./git.js";
 import { GitGraph } from "./graph.js";
 import { patchLines, prepareDiff, renderDiff } from "./diff-preview.js";
+import { PrReview } from "./pr-review.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -81,6 +82,7 @@ export default class Changes extends View {
     this.input.on("submit", (_e, cx) => this.commit(cx));
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    this.pr = new PrReview();
     this.refresh(cx);
     cx.timer.every(500, cx => this.refreshIfDue(cx));
   }
@@ -195,6 +197,7 @@ export default class Changes extends View {
         if (this.root && this.root !== root) this.graph = new GitGraph();
         this.root = root; this.info = info; this.changes = changes; this.error = null;
         if (this.page === "graph") this.refreshGraph(cx, force);
+        if (this.page === "pr") this.pr.sync(root, on, info, cx);
         this.open = this.closed ? null : selected ?? files[0] ?? null;
         if (!this.open || this.open.id !== old?.id) this.diff = prepareDiff([]);
         if (this.open && this.page === "changes") await this.load(this.open, context);
@@ -309,13 +312,14 @@ export default class Changes extends View {
     if (this.page === page) return;
     this.page = page;
     if (page === "graph") this.refreshGraph(cx, false);
+    else if (page === "pr") { if (this.root && this.info) this.pr.sync(this.root, this.context.on, this.info, cx); }
     else if (this.open) cx.spawn(async cx => { await this.load(this.open, this.context); cx.notify(); });
     cx.notify();
   }
 
   pages(t) {
     return h_flex().h(34).flex_none().px(7).gap(4).items_center().border_b(1).border_color(t.border)
-      .children([["changes", "變更"], ["graph", "Git Graph"]].map(([page, label]) => {
+      .children([["changes", "變更"], ["graph", "Git Graph"], ["pr", "PR 審查"]].map(([page, label]) => {
         const active = this.page === page;
         return Button.new(`git-page-${page}`).h(25).px(8).rounded(6).text_size(12)
           .text_color(active ? t.foreground : t.muted).when(active, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
@@ -488,6 +492,7 @@ export default class Changes extends View {
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         if (this.page === "graph" && (this.graph.cancelTag(cx) || this.graph.closeFileDiff(cx))) { this.handle.focus(); cx.stop_propagation(); }
+        else if (this.page === "pr" && this.pr.escape(cx)) cx.stop_propagation();
         else if (this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       })
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(10).gap(8).items_center()
@@ -501,6 +506,7 @@ export default class Changes extends View {
       .when(!changes || Boolean(this.error), el => el.child(div().p(10).text_color(t.dim).child(empty)))
       .when(Boolean(changes), el => el.child(this.pages(t)))
       .when(Boolean(changes) && this.page === "graph", el => el.child(this.graph.render(t, this.root, this.context.on, this.info)))
+      .when(Boolean(changes) && this.page === "pr", el => el.child(this.pr.render(t)))
       .when(Boolean(changes) && this.page === "changes", el => el
         .child(div().flex_1().min_h(54).max_h(rows * 30 + 108).relative().border_b(1).border_color(t.border)
           .child(v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(6).gap(5)
